@@ -16,11 +16,23 @@ const ensureAdmin = require('./src/bootstrap/ensureAdmin');
 const app = express();
 promClient.collectDefaultMetrics();
 
-app.use(helmet());
-
+// CORS must be before helmet
+const allowedOrigins = [
+    'http://localhost:3001',
+    'https://amazing-crisp-9bcb1a.netlify.app',
+    'https://csgroup41.cpkku.com',
+    'https://csse4169.cpkku.com',
+    /^https:\/\/[^/]+\.railway\.app$/,   // xxx.railway.app
+    /^https:\/\/[^/]+\.[^/]+\.railway\.app$/,  // xxx.up.railway.app
+];
 const corsOptions = {
-    origin: ['http://localhost:3001',
-        'https://amazing-crisp-9bcb1a.netlify.app'],
+    origin: (origin, callback) => {
+        if (!origin) return callback(null, true); // same-origin or server-to-server
+        const ok = allowedOrigins.some(allowed =>
+            typeof allowed === 'string' ? origin === allowed : allowed.test(origin)
+        );
+        callback(null, ok);
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization']
@@ -28,6 +40,8 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 app.options('*', cors(corsOptions)); // เปิดรับ preflight สำหรับทุก route
+
+app.use(helmet());
 
 app.use(express.json());
 
@@ -78,9 +92,18 @@ app.use(errorHandler);
 const PORT = process.env.PORT || 3000;
 (async () => {
     try {
+        // Run migrations in production before starting server
+        if (process.env.NODE_ENV === 'production') {
+            console.log('🔄 Running database migrations...');
+            const { execSync } = require('child_process');
+            execSync('npx prisma migrate deploy', { stdio: 'inherit' });
+            console.log('✅ Migrations completed');
+        }
+        
         await ensureAdmin();
     } catch (e) {
         console.error('Admin bootstrap failed:', e);
+        // Don't exit - let server start anyway for debugging
     }
 
     app.listen(PORT, () => {

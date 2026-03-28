@@ -42,6 +42,54 @@
                             ข้อมูลรถยนต์ของฉัน
                         </NuxtLink>
                     </li>
+                    <li>
+                        <NuxtLink to="/profile/emergency-contacts" class="block px-4 py-2 text-sm rounded-md"
+                            :class="isActive('/profile/emergency-contacts') ? 'font-semibold text-blue-600 bg-blue-100' : 'text-gray-700 hover:bg-gray-100'">
+                            ผู้ติดต่อฉุกเฉิน
+                        </NuxtLink>
+                    </li>
+                    <li v-if="isDriver">
+                        <NuxtLink to="/profile/driver-reports" class="block px-4 py-2 text-sm rounded-md"
+                            :class="isActive('/profile/driver-reports') ? 'font-semibold text-blue-600 bg-blue-100' : 'text-gray-700 hover:bg-gray-100'">
+                            รายงานเกี่ยวกับฉัน
+                        </NuxtLink>
+                    </li>
+                    <li v-if="isDriver">
+                        <NuxtLink to="/profile/my-emergencies" class="block px-4 py-2 text-sm rounded-md"
+                            :class="isActive('/profile/my-emergencies') ? 'font-semibold text-blue-600 bg-blue-100' : 'text-gray-700 hover:bg-gray-100'">
+                            รายการขอความช่วยเหลือ
+                        </NuxtLink>
+                    </li>
+                </ul>
+            </div>
+            <!-- PBI #13: Report Driver -->
+            <div>
+                <h3 class="text-sm font-semibold text-gray-900 mb-2 px-4">ความช่วยเหลือ</h3>
+                <ul class="space-y-1">
+                    <li>
+                        <NuxtLink to="/report-driver" class="block px-4 py-2 text-sm rounded-md"
+                            :class="isActive('/report-driver') ? 'font-semibold text-blue-600 bg-blue-100' : 'text-gray-700 hover:bg-gray-100'">
+                            รายงานปัญหาคนขับ
+                        </NuxtLink>
+                    </li>
+                    <li>
+                        <NuxtLink to="/profile/my-reports" class="block px-4 py-2 text-sm rounded-md"
+                            :class="isActive('/profile/my-reports') ? 'font-semibold text-blue-600 bg-blue-100' : 'text-gray-700 hover:bg-gray-100'">
+                            รายงานของฉัน
+                        </NuxtLink>
+                    </li>
+                </ul>
+            </div>
+            <!-- PBI #16: Account Deletion -->
+            <div class="pt-4 mt-4 border-t border-gray-200">
+                <h3 class="text-sm font-semibold text-gray-900 mb-2 px-4">โซนอันตราย</h3>
+                <ul class="space-y-1">
+                    <li>
+                        <NuxtLink to="/profile/delete-account" class="block px-4 py-2 text-sm rounded-md"
+                            :class="isActive('/profile/delete-account') ? 'font-semibold text-red-600 bg-red-100' : 'text-red-600 hover:bg-red-50'">
+                             ลบบัญชีของฉัน
+                        </NuxtLink>
+                    </li>
                 </ul>
             </div>
         </nav>
@@ -50,8 +98,15 @@
 
 <script setup>
 import { useRoute } from 'vue-router';
+import { computed } from 'vue';
 
 const route = useRoute();
+const { user } = useAuth();
+
+// Check if user is a driver
+const isDriver = computed(() => {
+    return user.value?.role === 'DRIVER' || user.value?.role === 'ADMIN';
+});
 
 // Function to check if a menu item is active
 const isActive = (path) => {

@@ -78,14 +78,25 @@ const createRoute = asyncHandler(async (req, res) => {
   };
 
   // ===== Enrich จาก Google Directions =====
-  const directions = await getDirections({
-    origin: payload.startLocation,
-    destination: payload.endLocation,
-    waypoints: routeFields.waypoints || [],
-    optimizeWaypoints,
-    alternatives: false,
-    departureTime: payload.departureTime.toISOString()
-  });
+  let directions;
+  try {
+    directions = await getDirections({
+      origin: payload.startLocation,
+      destination: payload.endLocation,
+      waypoints: routeFields.waypoints || [],
+      optimizeWaypoints,
+      alternatives: false,
+      departureTime: payload.departureTime.toISOString()
+    });
+  } catch (err) {
+    if (err.code === 'ZERO_RESULTS') {
+      throw new ApiError(400, 'ไม่พบเส้นทางระหว่างจุดเริ่มต้นและจุดปลายทาง กรุณาตรวจสอบตำแหน่งอีกครั้ง');
+    }
+    if (err.code === 'NOT_FOUND') {
+      throw new ApiError(400, 'ไม่พบตำแหน่งที่ระบุ กรุณาเลือกตำแหน่งจากรายการที่แนะนำ');
+    }
+    throw new ApiError(500, `เกิดข้อผิดพลาดในการค้นหาเส้นทาง: ${err.message}`);
+  }
 
   const primary = directions.routes?.[0];
   if (primary) {
@@ -147,11 +158,11 @@ const updateRoute = asyncHandler(async (req, res) => {
 
   const hasBookings = Array.isArray(existing.bookings) && existing.bookings.length > 0;
   if (hasBookings) {
-    const hasConfirmed = existing.bookings.some(b => b.status === 'CONFIRMED');
+    const activeOrCompleted = ['CONFIRMED', 'DRIVER_ON_THE_WAY', 'PASSENGER_PICKED_UP', 'COMPLETED'];
+    const hasConfirmed = existing.bookings.some(b => activeOrCompleted.includes(b.status));
     if (hasConfirmed) {
-      throw new ApiError(400, "ไม่สามารถแก้ไขเส้นทางได้ เนื่องจากมีคำจองที่ยืนยันแล้ว (CONFIRMED)");
+      throw new ApiError(400, "ไม่สามารถแก้ไขเส้นทางได้ เนื่องจากมีคำจองที่ยืนยันหรือกำลังดำเนินการแล้ว");
     }
-    // อนุญาตกรณีสถานะรวมอยู่ใน {PENDING, REJECTED, CANCELLED} เท่านั้น
     const allowed = new Set(['PENDING', 'REJECTED', 'CANCELLED']);
     const allAllowed = existing.bookings.every(b => allowed.has(b.status));
     if (!allAllowed) {
@@ -200,14 +211,25 @@ const updateRoute = asyncHandler(async (req, res) => {
         ? optimizeWaypoints
         : (existing.waypoints?.optimize ?? false);
 
-    const directions = await getDirections({
-      origin,
-      destination,
-      waypoints: currentWps,
-      optimizeWaypoints: currentOptimize,
-      alternatives: false,
-      departureTime: depTime
-    });
+    let directions;
+    try {
+      directions = await getDirections({
+        origin,
+        destination,
+        waypoints: currentWps,
+        optimizeWaypoints: currentOptimize,
+        alternatives: false,
+        departureTime: depTime
+      });
+    } catch (err) {
+      if (err.code === 'ZERO_RESULTS') {
+        throw new ApiError(400, 'ไม่พบเส้นทางระหว่างจุดเริ่มต้นและจุดปลายทาง กรุณาตรวจสอบตำแหน่งอีกครั้ง');
+      }
+      if (err.code === 'NOT_FOUND') {
+        throw new ApiError(400, 'ไม่พบตำแหน่งที่ระบุ กรุณาเลือกตำแหน่งจากรายการที่แนะนำ');
+      }
+      throw new ApiError(500, `เกิดข้อผิดพลาดในการค้นหาเส้นทาง: ${err.message}`);
+    }
 
     const primary = directions.routes?.[0];
     if (primary) {
@@ -288,14 +310,25 @@ const adminCreateRoute = asyncHandler(async (req, res) => {
   };
 
   // Enrich แบบเดียวกับ createRoute (รองรับ waypoints/optimizeWaypoints)
-  const directions = await getDirections({
-    origin: payload.startLocation,
-    destination: payload.endLocation,
-    waypoints: routeFields.waypoints || [],
-    optimizeWaypoints,
-    alternatives: false,
-    departureTime: payload.departureTime.toISOString()
-  });
+  let directions;
+  try {
+    directions = await getDirections({
+      origin: payload.startLocation,
+      destination: payload.endLocation,
+      waypoints: routeFields.waypoints || [],
+      optimizeWaypoints,
+      alternatives: false,
+      departureTime: payload.departureTime.toISOString()
+    });
+  } catch (err) {
+    if (err.code === 'ZERO_RESULTS') {
+      throw new ApiError(400, 'ไม่พบเส้นทางระหว่างจุดเริ่มต้นและจุดปลายทาง กรุณาตรวจสอบตำแหน่งอีกครั้ง');
+    }
+    if (err.code === 'NOT_FOUND') {
+      throw new ApiError(400, 'ไม่พบตำแหน่งที่ระบุ กรุณาเลือกตำแหน่งจากรายการที่แนะนำ');
+    }
+    throw new ApiError(500, `เกิดข้อผิดพลาดในการค้นหาเส้นทาง: ${err.message}`);
+  }
   const primary = directions.routes?.[0];
   if (primary) {
     const legs = primary.legs || [];
@@ -399,14 +432,25 @@ const adminUpdateRoute = asyncHandler(async (req, res) => {
         ? optimizeWaypoints
         : (existing.waypoints?.optimize ?? false);
 
-    const directions = await getDirections({
-      origin,
-      destination,
-      waypoints: currentWps,
-      optimizeWaypoints: currentOptimize,
-      alternatives: false,
-      departureTime: depTime
-    });
+    let directions;
+    try {
+      directions = await getDirections({
+        origin,
+        destination,
+        waypoints: currentWps,
+        optimizeWaypoints: currentOptimize,
+        alternatives: false,
+        departureTime: depTime
+      });
+    } catch (err) {
+      if (err.code === 'ZERO_RESULTS') {
+        throw new ApiError(400, 'ไม่พบเส้นทางระหว่างจุดเริ่มต้นและจุดปลายทาง กรุณาตรวจสอบตำแหน่งอีกครั้ง');
+      }
+      if (err.code === 'NOT_FOUND') {
+        throw new ApiError(400, 'ไม่พบตำแหน่งที่ระบุ กรุณาเลือกตำแหน่งจากรายการที่แนะนำ');
+      }
+      throw new ApiError(500, `เกิดข้อผิดพลาดในการค้นหาเส้นทาง: ${err.message}`);
+    }
     const primary = directions.routes?.[0];
     if (primary) {
       const legs = primary.legs || [];
