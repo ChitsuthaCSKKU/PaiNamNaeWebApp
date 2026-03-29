@@ -6,10 +6,21 @@
                 <p class="mt-2 text-gray-600">ดูและจัดการคำขอจองจากผู้โดยสารในเส้นทางที่คุณสร้าง</p>
             </div>
 
-            <div class="p-6 mb-8 bg-white border border-gray-300 rounded-lg shadow-md">
-                <div class="flex flex-wrap gap-2">
-                    <button v-for="tab in tabs" :key="tab.status" @click="activeTab = tab.status"
-                        :class="['tab-button px-4 py-2 rounded-md font-medium', { 'active': activeTab === tab.status }]">
+            <!-- แถบแท็บด้านบน แยกเป็นขั้นเป็นตอนตามรูป -->
+            <div class="p-4 mb-8 bg-white border border-gray-200 rounded-xl shadow-sm">
+                <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+                    <button
+                        v-for="tab in tabs"
+                        :key="tab.status"
+                        type="button"
+                        @click="activeTab = tab.status"
+                        :class="[
+                            'tab-button inline-flex items-center justify-center rounded-lg px-4 py-2.5 text-sm font-medium transition-all duration-200',
+                            activeTab === tab.status
+                                ? 'bg-blue-600 text-white shadow-md shadow-blue-600/25'
+                                : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50 hover:text-gray-800'
+                        ]"
+                    >
                         {{ tab.label }} ({{ getTripCount(tab.status) }})
                     </button>
                 </div>
@@ -190,8 +201,16 @@
                                             </h4>
                                             <span v-if="trip.status === 'pending'"
                                                 class="status-badge status-pending">รอดำเนินการ</span>
-                                            <span v-else-if="trip.status === 'confirmed'"
+                                            <span v-else-if="trip.status === 'confirmed' && canDriverChat(trip)"
                                                 class="status-badge status-confirmed">ยืนยันแล้ว</span>
+                                            <span v-else-if="trip.status === 'confirmed' && !canDriverChat(trip)"
+                                                class="status-badge status-expired">เกินเวลาออกเดินทางแล้ว</span>
+                                            <span v-else-if="trip.status === 'driver_on_the_way'"
+                                                class="status-badge status-driver-on-the-way">กำลังไปรับ</span>
+                                            <span v-else-if="trip.status === 'passenger_picked_up'"
+                                                class="status-badge status-passenger-picked-up">รับผู้โดยสารแล้ว</span>
+                                            <span v-else-if="trip.status === 'completed'"
+                                                class="status-badge status-completed">สิ้นสุดการเดินทางแล้ว</span>
                                             <span v-else-if="trip.status === 'rejected'"
                                                 class="status-badge status-rejected">ปฏิเสธ</span>
                                             <span v-else-if="trip.status === 'cancelled'"
@@ -262,17 +281,6 @@
                                             </button>
                                         </div>
 
-                                        <div class="flex items-center mt-1">
-                                            <div class="flex text-sm text-yellow-400">
-                                                <span>
-                                                    {{ '★'.repeat(Math.round(trip.passenger.rating)) }}{{ '☆'.repeat(5 -
-                                                        Math.round(trip.passenger.rating)) }}
-                                                </span>
-                                            </div>
-                                            <span class="ml-2 text-sm text-gray-600">
-                                                {{ trip.passenger.rating }} ({{ trip.passenger.reviews }} รีวิว)
-                                            </span>
-                                        </div>
                                     </div>
                                     <div class="text-right">
                                         <div class="text-lg font-bold text-blue-600">{{ trip.price }} บาท</div>
@@ -336,7 +344,7 @@
                                     </div>
                                 </div>
 
-                                <div class="flex justify-end space-x-3" :class="{ 'mt-4': selectedTripId !== trip.id }">
+                                <div class="flex flex-wrap justify-end gap-2" :class="{ 'mt-4': selectedTripId !== trip.id }">
                                     <template v-if="trip.status === 'pending'">
                                         <button @click.stop="openConfirmModal(trip, 'confirm')"
                                             class="px-4 py-2 text-sm text-white transition duration-200 bg-blue-600 rounded-md hover:bg-blue-700">
@@ -348,10 +356,69 @@
                                         </button>
                                     </template>
 
-                                    <button v-else-if="trip.status === 'confirmed'"
-                                        class="px-4 py-2 text-sm text-white transition duration-200 bg-blue-600 rounded-md hover:bg-blue-700">
-                                        แชทกับผู้โดยสาร
-                                    </button>
+                                    <template v-else-if="trip.status === 'confirmed'">
+                                        <button
+                                            v-if="canStartPickup(trip)"
+                                            @click.stop="updateTripPhase(trip, 'DRIVER_ON_THE_WAY')"
+                                            class="px-4 py-2 text-sm text-white transition duration-200 bg-amber-500 rounded-md hover:bg-amber-600">
+                                            กำลังไปรับผู้โดยสาร
+                                        </button>
+                                        <span
+                                            v-else
+                                            class="px-4 py-2 text-xs font-medium text-gray-500 bg-gray-100 border border-gray-200 rounded-md"
+                                        >
+                                            หมดเวลาเริ่มเดินทางแล้ว
+                                        </span>
+                                        <button
+                                            v-if="canDriverChat(trip)"
+                                            @click.stop="openChat(trip)"
+                                            class="px-4 py-2 text-sm text-white transition duration-200 bg-blue-600 rounded-md hover:bg-blue-700">
+                                            แชทกับผู้โดยสาร
+                                        </button>
+                                        <button
+                                            v-else
+                                            @click.stop="openChat(trip, true)"
+                                            class="px-4 py-2 text-xs font-medium text-gray-700 bg-gray-100 border border-gray-200 rounded-md hover:bg-gray-200"
+                                        >
+                                            ดูประวัติแชท
+                                        </button>
+                                    </template>
+
+                                    <template v-else-if="trip.status === 'driver_on_the_way'">
+                                        <button
+                                            @click.stop="updateTripPhase(trip, 'PASSENGER_PICKED_UP')"
+                                            class="px-4 py-2 text-sm text-white transition duration-200 bg-emerald-600 rounded-md hover:bg-emerald-700">
+                                            รับผู้โดยสารแล้ว
+                                        </button>
+                                        <button
+                                            @click.stop="openChat(trip)"
+                                            class="px-4 py-2 text-sm text-white transition duration-200 bg-blue-600 rounded-md hover:bg-blue-700">
+                                            แชทกับผู้โดยสาร
+                                        </button>
+                                    </template>
+
+                                    <template v-else-if="trip.status === 'passenger_picked_up'">
+                                        <button
+                                            @click.stop="openConfirmModal(trip, 'complete')"
+                                            class="px-4 py-2 text-sm text-white transition duration-200 bg-indigo-600 rounded-md hover:bg-indigo-700">
+                                            สิ้นสุดการเดินทาง
+                                        </button>
+                                        <button
+                                            @click.stop="openChat(trip)"
+                                            class="px-4 py-2 text-sm text-white transition duration-200 bg-blue-600 rounded-md hover:bg-blue-700">
+                                            แชทกับผู้โดยสาร
+                                        </button>
+                                    </template>
+
+                                    <!-- COMPLETED: ดูประวัติแชท (อ่านอย่างเดียว) -->
+                                    <template v-else-if="trip.status === 'completed'">
+                                        <button
+                                            @click.stop="openChat(trip)"
+                                            class="px-4 py-2 text-sm text-blue-700 transition duration-200 border border-blue-200 bg-blue-50 rounded-md hover:bg-blue-100"
+                                        >
+                                            ดูประวัติแชท
+                                        </button>
+                                    </template>
 
                                     <button v-else-if="['rejected', 'cancelled'].includes(trip.status)"
                                         @click.stop="openConfirmModal(trip, 'delete')"
@@ -382,22 +449,407 @@
         <ConfirmModal :show="isModalVisible" :title="modalContent.title" :message="modalContent.message"
             :confirmText="modalContent.confirmText" :variant="modalContent.variant" @confirm="handleConfirmAction"
             @cancel="closeConfirmModal" />
+
+        <!-- Chat Window (Driver) -->
+        <div
+            v-if="isChatOpen && chatTrip"
+            class="fixed bottom-4 left-4 z-50"
+        >
+            <div class="flex w-full max-w-md h-[75vh] flex-col rounded-2xl bg-white shadow-2xl overflow-hidden border border-gray-200">
+                <!-- Header -->
+                <div class="flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-gradient-to-r from-blue-600 to-blue-500">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-full bg-white/20 flex items-center justify-center">
+                            <div class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-500 text-white">
+                                <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4" aria-hidden="true">
+                                    <path
+                                        d="M12 12c2.209 0 4-1.791 4-4s-1.791-4-4-4-4 1.791-4 4 1.791 4 4 4z"
+                                        stroke="currentColor"
+                                        stroke-width="1.8"
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                    />
+                                    <path
+                                        d="M5 20c0-2.761 3.134-5 7-5s7 2.239 7 5"
+                                        stroke="currentColor"
+                                        stroke-width="1.8"
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                    />
+                                </svg>
+                            </div>
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-sm font-semibold text-white truncate">
+                                แชทระหว่างคุณกับผู้โดยสาร
+                            </p>
+                            <p class="text-[11px] text-blue-100 truncate">
+                                {{ chatTrip.origin }} → {{ chatTrip.destination }} • {{ chatTrip.date }} {{ chatTrip.time }}
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        class="inline-flex items-center justify-center rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/20"
+                        @click="closeChat"
+                    >
+                        ปิด
+                    </button>
+                </div>
+
+                <!-- Messages -->
+                <div class="flex-1 min-h-0 bg-gray-50 flex flex-col">
+                    <div class="flex items-center justify-between px-3 py-1.5 text-[11px] text-gray-500 border-b border-gray-100 bg-white">
+                        <div class="flex items-center gap-2">
+                            <span v-if="isChatDisabled">
+                                แชทไม่สามารถใช้งานได้หลังจากการเดินทางเสร็จสิ้น
+                            </span>
+                            <span v-else>
+                                ใช้แชทนี้เพื่อประสานงานกับผู้โดยสาร กรุณาอย่าแชร์เบอร์โทรศัพท์หรืออีเมล
+                            </span>
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-100"
+                                @click="showPrivacyInfo = true"
+                            >
+                                <span class="text-xs">ℹ</span>
+                                <span>ดูรายละเอียดความปลอดภัย</span>
+                            </button>
+                        </div>
+                        <button
+                            type="button"
+                            class="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium text-gray-600 bg-gray-100 hover:bg-gray-200"
+                            @click="refreshChat"
+                        >
+                            <span v-if="isChatLoading">กำลังรีเฟรช...</span>
+                            <span v-else>รีเฟรช</span>
+                        </button>
+                    </div>
+
+                    <div
+                        ref="chatScrollEl"
+                        class="flex-1 overflow-y-auto px-3 py-3 space-y-2"
+                    >
+                        <div v-if="isChatLoading && chatMessages.length === 0" class="py-6 text-sm text-center text-gray-500">
+                            กำลังโหลดประวัติการสนทนา...
+                        </div>
+                        <div v-else-if="chatMessages.length === 0" class="py-6 text-sm text-center text-gray-500">
+                            ยังไม่มีข้อความในแชทนี้ เริ่มการสนทนาได้เลย
+                        </div>
+
+                        <div
+                            v-for="msg in chatMessages"
+                            :key="msg.id"
+                            class="flex"
+                            :class="msg.senderId === currentUserId ? 'justify-end' : 'justify-start'"
+                        >
+                            <div
+                                class="max-w-[75%] rounded-2xl px-3 py-1.5 text-sm leading-relaxed shadow-sm"
+                                :class="msg.senderId === currentUserId
+                                    ? 'bg-blue-600 text-white rounded-br-sm'
+                                    : 'bg-white text-gray-900 rounded-bl-sm border border-gray-100'"
+                            >
+                                <template v-if="!msg.type || msg.type === 'TEXT'">
+                                    <p class="whitespace-pre-wrap break-words">
+                                        {{ msg.text }}
+                                    </p>
+                                    <p
+                                        v-if="msg.senderId === currentUserId && msg.isSensitive"
+                                        class="mt-0.5 text-[9px] opacity-80"
+                                        :class="msg.senderId === currentUserId ? 'text-blue-100' : 'text-gray-400'"
+                                    >
+                                        ข้อความนี้ถูกส่งหลังยืนยันข้อมูลส่วนตัวแล้ว
+                                    </p>
+                                </template>
+                                <template v-else-if="msg.type === 'IMAGE'">
+                                    <div class="space-y-2">
+                                        <template v-if="isImageMedia(msg.mediaUrl)">
+                                            <img
+                                                :src="toAbsoluteMediaUrl(msg.mediaUrl)"
+                                                alt="image"
+                                                class="max-h-56 w-full rounded-xl object-cover border border-white/20"
+                                            />
+                                            <a
+                                                :href="toAbsoluteMediaUrl(msg.mediaUrl)"
+                                                target="_blank"
+                                                rel="noopener"
+                                                class="inline-flex text-xs font-medium underline underline-offset-2"
+                                                :class="msg.senderId === currentUserId ? 'text-blue-100' : 'text-blue-600'"
+                                            >
+                                                เปิดรูปภาพ
+                                            </a>
+                                        </template>
+                                        <template v-else-if="isVideoMedia(msg.mediaUrl)">
+                                            <video
+                                                :src="toAbsoluteMediaUrl(msg.mediaUrl)"
+                                                controls
+                                                class="w-full max-h-56 rounded-xl border border-white/20 bg-black"
+                                            ></video>
+                                        </template>
+                                        <template v-else-if="isAudioMedia(msg.mediaUrl)">
+                                            <audio
+                                                :src="toAbsoluteMediaUrl(msg.mediaUrl)"
+                                                controls
+                                                class="w-full"
+                                            ></audio>
+                                        </template>
+                                        <template v-else>
+                                            <a
+                                                :href="toAbsoluteMediaUrl(msg.mediaUrl)"
+                                                target="_blank"
+                                                rel="noopener"
+                                                class="inline-flex text-xs font-medium underline underline-offset-2"
+                                                :class="msg.senderId === currentUserId ? 'text-blue-100' : 'text-blue-600'"
+                                            >
+                                                เปิดไฟล์แนบ
+                                            </a>
+                                        </template>
+                                    </div>
+                                </template>
+                                <template v-else-if="msg.type === 'LOCATION'">
+                                    <div class="space-y-2">
+                                        <p class="text-sm font-medium">
+                                            แชร์ตำแหน่ง
+                                        </p>
+                                        <a
+                                            :href="googleMapsLink(msg.latitude, msg.longitude)"
+                                            target="_blank"
+                                            rel="noopener"
+                                            class="inline-flex text-xs font-medium underline underline-offset-2"
+                                            :class="msg.senderId === currentUserId ? 'text-blue-100' : 'text-blue-600'"
+                                        >
+                                            เปิดใน Google Maps ({{ formatLatLng(msg.latitude, msg.longitude) }})
+                                        </a>
+                                    </div>
+                                </template>
+                                <p
+                                    class="mt-1 text-[10px]"
+                                    :class="msg.senderId === currentUserId ? 'text-blue-100' : 'text-gray-400'"
+                                >
+                                    {{ formatChatTime(msg.createdAt) }}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Input -->
+                <div class="border-t border-gray-200 bg-white p-2.5">
+                    <div v-if="isChatDisabled" class="px-3 py-2 text-xs text-center text-gray-500 bg-gray-50 rounded-lg">
+                        แชทนี้ไม่สามารถใช้งานได้แล้ว เนื่องจากการเดินทางเสร็จสิ้น
+                    </div>
+                    <div
+                        v-else
+                        class="flex items-end gap-1.5"
+                    >
+                        <input
+                            ref="imageInputEl"
+                            type="file"
+                            accept="image/*,video/*,audio/*"
+                            class="hidden"
+                            @change="onPickImageFile"
+                        />
+                        <button
+                            type="button"
+                            class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                            title="แชร์ตำแหน่ง"
+                            @click="onClickShareLocation"
+                        >
+                            <svg viewBox="0 0 24 24" fill="none" class="h-5 w-5" aria-hidden="true">
+                                <path
+                                    d="M12 21s7-4.35 7-11a7 7 0 10-14 0c0 6.65 7 11 7 11z"
+                                    stroke="currentColor"
+                                    stroke-width="1.8"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                />
+                                <path
+                                    d="M12 13.25a3.25 3.25 0 110-6.5 3.25 3.25 0 010 6.5z"
+                                    stroke="currentColor"
+                                    stroke-width="1.8"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                />
+                            </svg>
+                        </button>
+                        <button
+                            type="button"
+                            class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                            title="ส่งรูปภาพ"
+                            @click="onClickPickImage"
+                        >
+                            <svg viewBox="0 0 24 24" fill="none" class="h-5 w-5" aria-hidden="true">
+                                <path
+                                    d="M4.75 6.75A2 2 0 016.75 4.75h10.5a2 2 0 012 2v10.5a2 2 0 01-2 2H6.75a2 2 0 01-2-2V6.75z"
+                                    stroke="currentColor"
+                                    stroke-width="1.8"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                />
+                                <path
+                                    d="M8.25 10a1.25 1.25 0 102.5 0 1.25 1.25 0 00-2.5 0z"
+                                    stroke="currentColor"
+                                    stroke-width="1.8"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                />
+                                <path
+                                    d="M5.75 17.25l5.25-5.25 3.25 3.25 1.5-1.5 3.5 3.5"
+                                    stroke="currentColor"
+                                    stroke-width="1.8"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                />
+                            </svg>
+                        </button>
+                        <textarea
+                            v-model="chatText"
+                            rows="1"
+                            class="flex-1 resize-none rounded-xl border border-gray-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                            placeholder="พิมพ์ข้อความของคุณ (ห้ามใส่เบอร์โทรศัพท์หรืออีเมล)..."
+                            @keydown.enter.exact.prevent="() => handleSend()"
+                        ></textarea>
+                        <button
+                            type="button"
+                            class="inline-flex items-center justify-center rounded-xl bg-blue-600 px-3.5 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed"
+                            :disabled="isSending || !chatText.trim()"
+                            @click="() => handleSend()"
+                        >
+                            <span v-if="isSending">กำลังส่ง...</span>
+                            <span v-else>ส่ง</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Confirm sending personal info / media / location (Driver) -->
+        <div
+            v-if="showPrivacyConfirm"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+            @click.self="cancelPrivacyConfirm"
+        >
+            <div class="w-full max-w-md rounded-2xl bg-white shadow-2xl p-5">
+                <h3 class="text-lg font-semibold text-gray-900 mb-2">
+                    ยืนยันการส่งเนื้อหาที่อาจเป็นข้อมูลส่วนบุคคล
+                </h3>
+                <p class="text-sm text-gray-600 mb-3">
+                    การส่งข้อความ/สื่อของคุณอาจมีข้อมูลส่วนบุคคล (เช่น เบอร์โทร, อีเมล, ที่อยู่, รูปภาพ หรือพิกัด)
+                    คุณยังยืนยันที่จะส่งหรือไม่?
+                </p>
+                <button
+                    type="button"
+                    class="mb-3 inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200"
+                    @click="showPrivacyDetails = !showPrivacyDetails"
+                >
+                    <span>{{ showPrivacyDetails ? 'ซ่อนรายละเอียด' : 'ดูรายละเอียด' }}</span>
+                </button>
+
+                <div v-if="showPrivacyDetails" class="mb-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-700 space-y-1">
+                    <p class="font-medium text-gray-800">ทำไมถึงมีการเตือนนี้?</p>
+                    <ul class="list-disc pl-5 space-y-1">
+                        <li>เพื่อช่วยลดการเปิดเผยข้อมูลติดต่อ/ข้อมูลระบุตัวตนในแชท</li>
+                        <li>หากจำเป็นต้องแชร์ ให้ยืนยันก่อนส่งทุกครั้ง (หรือกดไม่ต้องเตือนในทริปนี้)</li>
+                    </ul>
+                </div>
+
+                <div
+                    v-if="privacyPreviewText"
+                    class="max-h-32 overflow-y-auto rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800 mb-3 whitespace-pre-wrap break-words"
+                >
+                    {{ privacyPreviewText }}
+                </div>
+
+                <label class="flex items-start gap-2 mb-4 select-none">
+                    <input
+                        v-model="dontWarnAgainThisTrip"
+                        type="checkbox"
+                        class="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span class="text-xs text-gray-700">
+                        ฉันเข้าใจแล้ว และจะไม่แจ้งเตือนอีกจนกว่าจะเข้าสู่การเดินทางใหม่
+                    </span>
+                </label>
+                <div class="flex justify-end gap-2">
+                    <button
+                        type="button"
+                        class="px-4 py-2 text-sm rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50"
+                        @click="cancelPrivacyConfirm"
+                    >
+                        ยกเลิก
+                    </button>
+                    <button
+                        type="button"
+                        class="px-4 py-2 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                        @click="confirmPrivacyAndSend"
+                    >
+                        ใช่ ฉันต้องการจะส่ง
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Privacy Info Modal (Driver) -->
+        <div
+            v-if="showPrivacyInfo"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+            @click.self="showPrivacyInfo = false"
+        >
+            <div class="w-full max-w-md rounded-2xl bg-white shadow-2xl p-5">
+                <h3 class="text-lg font-semibold text-gray-900 mb-2">
+                    ข้อมูลเกี่ยวกับความเป็นส่วนตัวของแชทนี้
+                </h3>
+                <ul class="mt-2 mb-4 text-sm text-gray-700 space-y-2 list-disc list-inside">
+                    <li>ระบบจะไม่แสดงชื่อจริง เบอร์โทร หรืออีเมลของผู้โดยสารโดยตรงในหน้าจอแชท</li>
+                    <li>หากคุณพยายามส่งเบอร์โทร อีเมล หรือที่อยู่ ระบบจะแจ้งเตือนทุกครั้งก่อนส่ง</li>
+                    <li>แชทจะถูกปิดเมื่อการเดินทางเสร็จสิ้น เพื่อความปลอดภัยของทั้งคนขับและผู้โดยสาร</li>
+                </ul>
+                <div class="flex justify-end gap-2">
+                    <button
+                        type="button"
+                        class="px-4 py-2 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                        @click="showPrivacyInfo = false"
+                    >
+                        ปิด
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Chat Floating Button (Driver) -->
+        <button
+            v-if="!isChatOpen && chatTrip"
+            type="button"
+            class="fixed bottom-4 left-4 z-40 inline-flex items-center gap-2 rounded-full bg-blue-600 px-4 py-2 shadow-lg text-sm font-medium text-white hover:bg-blue-700"
+            @click="isChatOpen = true"
+        >
+            <span
+                class="flex h-7 w-7 items-center justify-center rounded-full bg-white/20 text-xs font-semibold uppercase"
+            >
+                {{ chatTrip.passenger.name?.charAt(0) || 'P' }}
+            </span>
+            <span class="truncate max-w-[120px]">แชทกับ {{ chatTrip.passenger.name }}</span>
+        </button>
     </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import dayjs from 'dayjs'
 import 'dayjs/locale/th'
 import buddhistEra from 'dayjs/plugin/buddhistEra'
 import ConfirmModal from '~/components/ConfirmModal.vue'
 import { useToast } from '~/composables/useToast'
+import { useAuth } from '~/composables/useAuth'
 
 dayjs.locale('th')
 dayjs.extend(buddhistEra)
 
 const { $api } = useNuxtApp()
 const { toast } = useToast()
+const { user } = useAuth()
+const currentUserId = computed(() => user.value?.id || null)
+const config = useRuntimeConfig()
 
 // --- State Management ---
 const activeTab = ref('pending')
@@ -406,6 +858,101 @@ const isLoading = ref(false)
 const mapContainer = ref(null)
 const allTrips = ref([])
 const myRoutes = ref([])
+
+// Chat state
+const isChatOpen = ref(false)
+const chatTrip = ref(null)
+const chatMessages = ref([])
+const chatText = ref('')
+const isChatLoading = ref(false)
+const isSending = ref(false)
+const chatScrollEl = ref(null)
+const chatBookingId = ref(null)
+const isChatDisabled = ref(false)
+const showPrivacyConfirm = ref(false)
+const showPrivacyDetails = ref(false)
+const privacyPreviewText = ref('')
+const dontWarnAgainThisTrip = ref(false)
+const pendingPrivacyAction = ref(null)
+const confirmedContentKeys = ref(new Set())
+const imageInputEl = ref(null)
+const showPrivacyInfo = ref(false)
+
+function privacySuppressKey(bookingId) {
+    return bookingId ? `chat_privacy_suppress:${bookingId}` : null
+}
+function privacyConfirmedKey(bookingId) {
+    return bookingId ? `chat_privacy_confirmed:${bookingId}` : null
+}
+function makeContentKey(kind, content) {
+    const input = `${kind}:${content ?? ''}`
+    let hash = 5381
+    for (let i = 0; i < input.length; i++) hash = ((hash << 5) + hash) ^ input.charCodeAt(i)
+    return `k${(hash >>> 0).toString(36)}`
+}
+function loadPrivacyPrefsForTrip(bookingId) {
+    if (!process.client || !bookingId) return
+    try {
+        const sup = sessionStorage.getItem(privacySuppressKey(bookingId))
+        dontWarnAgainThisTrip.value = sup === '1'
+        const raw = sessionStorage.getItem(privacyConfirmedKey(bookingId))
+        const arr = raw ? JSON.parse(raw) : []
+        confirmedContentKeys.value = new Set(Array.isArray(arr) ? arr : [])
+    } catch {
+        // ignore
+    }
+}
+function persistPrivacyPrefsForTrip(bookingId) {
+    if (!process.client || !bookingId) return
+    try {
+        sessionStorage.setItem(privacySuppressKey(bookingId), dontWarnAgainThisTrip.value ? '1' : '0')
+        sessionStorage.setItem(privacyConfirmedKey(bookingId), JSON.stringify(Array.from(confirmedContentKeys.value)))
+    } catch {
+        // ignore
+    }
+}
+
+function toAbsoluteMediaUrl(p) {
+    if (!p) return ''
+    if (typeof p !== 'string') return ''
+    if (/^https?:\/\//i.test(p)) return p
+    const apiBase = String(config.public?.apiBase || '')
+    const base = apiBase.replace(/\/api\/?$/i, '/')
+    const path = p.startsWith('/') ? p.slice(1) : p
+    return `${base}${path}`
+}
+function isImageMedia(p) {
+    if (!p) return false
+    const url = String(p).toLowerCase()
+    return /\.(png|jpg|jpeg|webp|gif)$/.test(url)
+}
+function isVideoMedia(p) {
+    if (!p) return false
+    const url = String(p).toLowerCase()
+    return /\.(mp4|mov|webm|m4v)$/.test(url)
+}
+function isAudioMedia(p) {
+    if (!p) return false
+    const url = String(p).toLowerCase()
+    return /\.(mp3|wav|m4a|aac|ogg)$/.test(url)
+}
+function googleMapsLink(lat, lng) {
+    if (typeof lat !== 'number' || typeof lng !== 'number') return '#'
+    return `https://www.google.com/maps?q=${lat},${lng}`
+}
+function formatLatLng(lat, lng) {
+    if (typeof lat !== 'number' || typeof lng !== 'number') return ''
+    return `${lat.toFixed(5)}, ${lng.toFixed(5)}`
+}
+
+function hasPhoneLike(text) {
+    if (!text) return false
+    const digits = String(text).replace(/\D/g, '')
+    if (digits.length < 9) return false
+    if (/0\d{8,9}/.test(digits)) return true
+    if (/66\d{8,9}/.test(digits)) return true
+    return false
+}
 
 // ---------- Google Maps states ----------
 let gmap = null
@@ -422,6 +969,10 @@ let stopMarkers = []
 const tabs = [
     { status: 'pending', label: 'รอดำเนินการ' },
     { status: 'confirmed', label: 'ยืนยันแล้ว' },
+    { status: 'expired', label: 'เกินเวลาออกเดินทางแล้ว' },
+    { status: 'driver_on_the_way', label: 'กำลังไปรับผู้โดยสาร' },
+    { status: 'passenger_picked_up', label: 'รับผู้โดยสารแล้ว' },
+    { status: 'completed', label: 'สิ้นสุดการเดินทางแล้ว' },
     { status: 'rejected', label: 'ปฏิเสธ' },
     { status: 'cancelled', label: 'ยกเลิก' },
     { status: 'all', label: 'ทั้งหมด' },
@@ -454,6 +1005,16 @@ function reasonLabel(v) { return reasonLabelMap[v] || v }
 // --- Computed ---
 const filteredTrips = computed(() => {
     if (activeTab.value === 'all') return allTrips.value
+    if (activeTab.value === 'myRoutes') return allTrips.value
+
+    if (activeTab.value === 'expired') {
+        return allTrips.value.filter(trip => trip.status === 'confirmed' && !canDriverChat(trip))
+    }
+
+    if (activeTab.value === 'confirmed') {
+        return allTrips.value.filter(trip => trip.status === 'confirmed' && canDriverChat(trip))
+    }
+
     return allTrips.value.filter(trip => trip.status === activeTab.value)
 })
 
@@ -525,6 +1086,7 @@ async function fetchMyRoutes() {
                 formatted.push({
                     id: b.id,
                     status: (b.status || '').toLowerCase(),
+                    departureTime: r.departureTime ? new Date(r.departureTime).getTime() : null,
                     origin: start?.name || `(${Number(start.lat).toFixed(2)}, ${Number(start.lng).toFixed(2)})`,
                     destination: end?.name || `(${Number(end.lat).toFixed(2)}, ${Number(end.lng).toFixed(2)})`,
                     originHasName: !!start?.name,
@@ -539,8 +1101,6 @@ async function fetchMyRoutes() {
                         image: b.passenger?.profilePicture || `https://ui-avatars.com/api/?name=${encodeURIComponent(b.passenger?.firstName || 'P')}&background=random&size=64`,
                         email: b.passenger?.email || '',
                         isVerified: !!b.passenger?.isVerified,
-                        rating: 4.5,
-                        reviews: Math.floor(Math.random() * 50) + 5,
                     },
                     coords,
                     polyline: r.routePolyline || null,
@@ -559,7 +1119,7 @@ async function fetchMyRoutes() {
 
             // เก็บ “เส้นทางของฉัน”
             const confirmedBookings = (r.bookings || []).filter(
-                b => (b.status || '').toUpperCase() === 'CONFIRMED'
+                b => ['CONFIRMED', 'DRIVER_ON_THE_WAY', 'PASSENGER_PICKED_UP', 'COMPLETED'].includes((b.status || '').toUpperCase())
             )
             ownRoutes.push({
                 id: r.id,
@@ -589,8 +1149,6 @@ async function fetchMyRoutes() {
                     image: b.passenger?.profilePicture || `https://ui-avatars.com/api/?name=${encodeURIComponent(b.passenger?.firstName || 'P')}&background=random&size=64`,
                     email: b.passenger?.email || '',
                     isVerified: !!b.passenger?.isVerified,
-                    rating: 4.5,
-                    reviews: Math.floor(Math.random() * 50) + 5,
                 })),
                 durationText: (typeof r.duration === 'string' ? formatDuration(r.duration) : r.duration) || (r.durationSeconds ? `${Math.round(r.durationSeconds / 60)} นาที` : '-'),
                 distanceText: (typeof r.distance === 'string' ? formatDistance(r.distance) : r.distance) || (r.distanceMeters ? `${(r.distanceMeters / 1000).toFixed(1)} กม.` : '-'),
@@ -628,9 +1186,301 @@ async function fetchMyRoutes() {
     }
 }
 
+// --- Chat helpers (driver side) ---
+function openChat(trip, readOnly = false) {
+    chatTrip.value = trip
+    chatBookingId.value = trip.id
+    isChatOpen.value = true
+    isChatDisabled.value = readOnly || trip.status === 'completed'
+    chatMessages.value = []
+    chatText.value = ''
+    showPrivacyConfirm.value = false
+    pendingPrivacyAction.value = null
+    showPrivacyDetails.value = false
+    privacyPreviewText.value = ''
+    loadPrivacyPrefsForTrip(trip.id)
+    fetchChatMessages()
+}
+
+function closeChat() {
+    isChatOpen.value = false
+}
+
+async function fetchChatMessages() {
+    if (!chatBookingId.value) return
+    isChatLoading.value = true
+    try {
+        const res = await $api(`/messages/${chatBookingId.value}`)
+        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : []
+        chatMessages.value = list
+        await nextTick()
+        scrollChatToBottom()
+    } catch (err) {
+        console.error('Failed to load messages:', err)
+        toast.error('ไม่สามารถโหลดแชทได้', err?.data?.message || 'กรุณาลองใหม่อีกครั้ง')
+    } finally {
+        isChatLoading.value = false
+    }
+}
+
+function scrollChatToBottom() {
+    if (!chatScrollEl.value) return
+    const el = chatScrollEl.value
+    el.scrollTop = el.scrollHeight
+}
+
+async function handleSend(forceAllowPersonal = false) {
+    if (!chatBookingId.value || !chatText.value.trim() || isSending.value || isChatDisabled.value) return
+
+    const force = forceAllowPersonal === true
+    const textToSend = chatText.value
+
+    // ตรวจหา "ข้อมูลส่วนตัว" ในข้อความ: เบอร์โทร, อีเมล, ที่อยู่
+    const digits = String(textToSend).replace(/\D/g, '')
+    const hasPhone =
+        (digits.length >= 9 && /0\d{8,9}/.test(digits)) ||
+        (digits.length >= 10 && /66\d{8,9}/.test(digits))
+
+    const emailPattern = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i
+    const addressPattern = /(ที่อยู่|เลขที่|ถนน|ซอย|หมู่|ต\.|อ\.|จ\.|แขวง|เขต|ตำบล|อำเภอ|จังหวัด|road|rd\.|street|st\.|soi|subdistrict|district|province|address)/i
+    const socialPattern = /(line\s?id|ไลน์|facebook|เฟซบุ๊ก|fb\.com|instagram|ig\b|ไอจี|tiktok|ติ๊กต็อก|ตต|whatsapp|telegram|disc\w*|discord|@[\w\.]{3,})/i
+    const hasEmail = emailPattern.test(textToSend)
+    const hasAddress = addressPattern.test(textToSend)
+    const hasSocial = socialPattern.test(textToSend)
+
+    const hasPersonalInfo = hasPhone || hasEmail || hasAddress || hasSocial
+    const contentKey = makeContentKey('text', textToSend)
+
+    const suppressed = dontWarnAgainThisTrip.value === true
+
+    // รอบแรก: เจอข้อมูลส่วนตัวและยังไม่กดยืนยัน -> เปิด popup ให้ถามก่อน
+    // แต่ถ้าผู้ใช้เลือก "ไม่ต้องแจ้งเตือนในทริปนี้" แล้ว จะไม่ถามซ้ำ
+    const shouldPrompt =
+        !force &&
+        hasPersonalInfo &&
+        !suppressed
+    if (shouldPrompt) {
+        privacyPreviewText.value = textToSend
+        pendingPrivacyAction.value = { kind: 'text', text: textToSend, hasPersonalInfo }
+        showPrivacyDetails.value = false
+        showPrivacyConfirm.value = true
+        return
+    }
+
+    isSending.value = true
+    try {
+        const payload = {
+            text: textToSend,
+            // ส่ง allowPersonalInfo = true เฉพาะเมื่อกดยืนยันจาก modal แล้วเท่านั้น
+            allowPersonalInfo: (force || suppressed) && hasPersonalInfo
+        }
+        const res = await $api(`/messages/${chatBookingId.value}`, {
+            method: 'POST',
+            body: payload
+        })
+        const msg = res?.data || res
+        chatMessages.value.push(msg)
+        chatText.value = ''
+        await nextTick()
+        scrollChatToBottom()
+    } catch (err) {
+        console.error('Failed to send message:', err)
+        const msg =
+            err?.data?.message ||
+            err?.message ||
+            'ไม่สามารถส่งข้อความได้'
+
+        // กรณี backend ตรวจเจอข้อมูลส่วนตัวซ้ำ (กันพลาด) และยังไม่ได้ forceAllowPersonal
+        if (typeof msg === 'string' && msg === 'MESSAGE_CONTAINS_PERSONAL_INFO' && !force) {
+            privacyPreviewText.value = textToSend
+            pendingPrivacyAction.value = { kind: 'text', text: textToSend, hasPersonalInfo: true }
+            showPrivacyDetails.value = false
+            showPrivacyConfirm.value = true
+        } else {
+            toast.error('ส่งข้อความไม่สำเร็จ', msg)
+        }
+        if (typeof msg === 'string' && msg.includes('Chat is no longer available')) {
+            isChatDisabled.value = true
+        }
+    } finally {
+        isSending.value = false
+    }
+}
+
+async function sendLocationNow({ latitude, longitude }) {
+    if (!chatBookingId.value || isChatDisabled.value) return
+    isSending.value = true
+    try {
+        const res = await $api(`/messages/${chatBookingId.value}/location`, {
+            method: 'POST',
+            body: { latitude, longitude }
+        })
+        const msg = res?.data || res
+        chatMessages.value.push(msg)
+        await nextTick()
+        scrollChatToBottom()
+    } catch (err) {
+        console.error('Failed to send location:', err)
+        const m = err?.data?.message || err?.message || 'ไม่สามารถส่งตำแหน่งได้'
+        toast.error('ส่งตำแหน่งไม่สำเร็จ', m)
+        if (typeof m === 'string' && m.includes('Chat is no longer available')) {
+            isChatDisabled.value = true
+        }
+    } finally {
+        isSending.value = false
+    }
+}
+
+async function sendImageNow(file) {
+    if (!chatBookingId.value || isChatDisabled.value || !file) return
+    isSending.value = true
+    try {
+        const fd = new FormData()
+        fd.append('image', file)
+        const res = await $api(`/messages/${chatBookingId.value}/image`, {
+            method: 'POST',
+            body: fd
+        })
+        const msg = res?.data || res
+        chatMessages.value.push(msg)
+        await nextTick()
+        scrollChatToBottom()
+    } catch (err) {
+        console.error('Failed to send image:', err)
+        const m = err?.data?.message || err?.message || 'ไม่สามารถส่งรูปภาพได้'
+        toast.error('ส่งรูปภาพไม่สำเร็จ', m)
+        if (typeof m === 'string' && m.includes('Chat is no longer available')) {
+            isChatDisabled.value = true
+        }
+    } finally {
+        isSending.value = false
+    }
+}
+
+function onClickPickImage() {
+    if (isChatDisabled.value) return
+    imageInputEl.value?.click?.()
+}
+
+function onPickImageFile(e) {
+    const file = e?.target?.files?.[0]
+    if (e?.target) e.target.value = ''
+    if (!file) return
+
+    // รูปภาพ/ตำแหน่ง: ให้ถามทุกครั้ง ยกเว้นผู้ใช้ติ๊ก "ไม่ต้องเตือนในทริปนี้"
+    const fingerprint = `${file.name}:${file.size}:${file.lastModified}`
+    const key = makeContentKey('image', fingerprint)
+
+    const shouldPrompt = !dontWarnAgainThisTrip.value
+    if (shouldPrompt) {
+        privacyPreviewText.value = `รูปภาพ: ${file.name} (${Math.round(file.size / 1024)} KB)`
+        pendingPrivacyAction.value = { kind: 'image', file, contentKey: key }
+        showPrivacyDetails.value = false
+        showPrivacyConfirm.value = true
+        return
+    }
+
+    sendImageNow(file)
+}
+
+function onClickShareLocation() {
+    if (isChatDisabled.value) return
+    if (!navigator?.geolocation) {
+        toast.error('ไม่รองรับ', 'อุปกรณ์/เบราว์เซอร์นี้ไม่รองรับการแชร์ตำแหน่ง')
+        return
+    }
+
+    navigator.geolocation.getCurrentPosition(
+        (pos) => {
+            const latitude = Number(pos.coords.latitude)
+            const longitude = Number(pos.coords.longitude)
+            const rounded = `${latitude.toFixed(5)},${longitude.toFixed(5)}`
+            const key = makeContentKey('location', rounded)
+
+            const shouldPrompt = !dontWarnAgainThisTrip.value
+            if (shouldPrompt) {
+                privacyPreviewText.value = `ตำแหน่ง: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`
+                pendingPrivacyAction.value = { kind: 'location', latitude, longitude, contentKey: key }
+                showPrivacyDetails.value = false
+                showPrivacyConfirm.value = true
+                return
+            }
+
+            sendLocationNow({ latitude, longitude })
+        },
+        (err) => {
+            const code = err?.code
+            if (code === 1) toast.error('ส่งตำแหน่งไม่สำเร็จ', 'คุณปฏิเสธการอนุญาตตำแหน่ง')
+            else toast.error('ส่งตำแหน่งไม่สำเร็จ', 'ไม่สามารถอ่านตำแหน่งได้ กรุณาลองใหม่')
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+    )
+}
+
+async function refreshChat() {
+    await fetchChatMessages()
+}
+
+function formatChatTime(iso) {
+    if (!iso) return ''
+    return dayjs(iso).format('HH:mm น.')
+}
+
+function cancelPrivacyConfirm() {
+    showPrivacyConfirm.value = false
+    pendingPrivacyAction.value = null
+    privacyPreviewText.value = ''
+    showPrivacyDetails.value = false
+    if (chatBookingId.value) persistPrivacyPrefsForTrip(chatBookingId.value)
+}
+
+async function confirmPrivacyAndSend() {
+    if (!pendingPrivacyAction.value) {
+        cancelPrivacyConfirm()
+        return
+    }
+
+    if (chatBookingId.value) {
+        // จำเฉพาะ "ข้อความ" ที่เคยยืนยันแล้วให้ส่งซ้ำได้ (รูป/ตำแหน่งจะถามทุกครั้ง ยกเว้นติ๊กไม่เตือน)
+        if (pendingPrivacyAction.value.kind === 'text' && typeof pendingPrivacyAction.value.text === 'string') {
+            const key = makeContentKey('text', pendingPrivacyAction.value.text)
+            confirmedContentKeys.value.add(key)
+        }
+        persistPrivacyPrefsForTrip(chatBookingId.value)
+    }
+
+    const action = pendingPrivacyAction.value
+    showPrivacyConfirm.value = false
+    pendingPrivacyAction.value = null
+    privacyPreviewText.value = ''
+    showPrivacyDetails.value = false
+
+    if (action.kind === 'text') {
+        chatText.value = action.text
+        await handleSend(true)
+        const last = chatMessages.value[chatMessages.value.length - 1]
+        if (last && last.senderId === currentUserId.value) {
+            last.isSensitive = true
+        }
+    } else if (action.kind === 'image') {
+        await sendImageNow(action.file)
+    } else if (action.kind === 'location') {
+        await sendLocationNow({ latitude: action.latitude, longitude: action.longitude })
+    }
+}
+
 const getTripCount = (status) => {
     if (status === 'all') return allTrips.value.length
     if (status === 'myRoutes') return myRoutes.value.length
+
+    if (status === 'expired') {
+        return allTrips.value.filter(trip => trip.status === 'confirmed' && !canDriverChat(trip)).length
+    }
+
+    if (status === 'confirmed') {
+        return allTrips.value.filter(trip => trip.status === 'confirmed' && canDriverChat(trip)).length
+    }
+
     return allTrips.value.filter(trip => trip.status === status).length
 }
 
@@ -782,6 +1632,14 @@ const openConfirmModal = (trip, action) => {
             action: 'delete',
             variant: 'danger',
         }
+    } else if (action === 'complete') {
+        modalContent.value = {
+            title: 'สิ้นสุดการเดินทาง',
+            message: 'ยืนยันว่าคุณถึงจุดหมายและสิ้นสุดการเดินทางแล้ว? ผู้โดยสารจะสามารถให้คะแนนและรีวิวได้',
+            confirmText: 'สิ้นสุดการเดินทาง',
+            action: 'complete',
+            variant: 'primary',
+        }
     }
     isModalVisible.value = true
 }
@@ -805,6 +1663,9 @@ const handleConfirmAction = async () => {
         } else if (action === 'delete') {
             await $api(`/bookings/${bookingId}`, { method: 'DELETE' })
             toast.success('ลบรายการสำเร็จ', 'ลบคำขอออกจากรายการแล้ว')
+        } else if (action === 'complete') {
+            await $api(`/bookings/${bookingId}/status`, { method: 'PATCH', body: { status: 'COMPLETED' } })
+            toast.success('สำเร็จ', 'สิ้นสุดการเดินทางแล้ว ผู้โดยสารสามารถรีวิวได้ที่เมนู รีวิว')
         }
         closeConfirmModal()
         await fetchMyRoutes()
@@ -812,6 +1673,38 @@ const handleConfirmAction = async () => {
         console.error(`Failed to ${action} booking:`, error)
         toast.error('เกิดข้อผิดพลาด', error?.data?.message || 'ไม่สามารถดำเนินการได้')
         closeConfirmModal()
+    }
+}
+
+const ONE_HOUR_MS = 60 * 60 * 1000
+function canStartPickup(trip) {
+    if (!trip.departureTime) return false
+    const now = Date.now()
+    // อนุญาตให้กดได้เฉพาะในช่วง 1 ชั่วโมง "ก่อนถึงเวลาออกเดินทาง" เท่านั้น
+    // ถ้าเลยเวลาออกเดินทางไปแล้ว (now > departureTime) จะไม่สามารถกดได้
+    return now >= trip.departureTime - ONE_HOUR_MS && now <= trip.departureTime
+}
+
+function canDriverChat(trip) {
+    // ระหว่างกำลังไปรับ และ รับผู้โดยสารแล้ว ให้แชทได้เสมอ
+    if (trip.status === 'driver_on_the_way' || trip.status === 'passenger_picked_up') return true
+
+    if (!trip.departureTime) return true
+    const now = Date.now()
+    // ช่วงก่อนถึงเวลาออกเดินทาง และไม่เกินเวลาออกเดินทาง
+    return now <= trip.departureTime
+}
+
+async function updateTripPhase(trip, status) {
+    try {
+        await $api(`/bookings/${trip.id}/status`, { method: 'PATCH', body: { status } })
+        const msg = status === 'DRIVER_ON_THE_WAY' ? 'อัปเดตเป็น "กำลังไปรับผู้โดยสาร" แล้ว' : 'อัปเดตเป็น "รับผู้โดยสารแล้ว" แล้ว'
+        toast.success('สำเร็จ', msg)
+        await fetchMyRoutes()
+    } catch (error) {
+        const msg = error?.data?.message || error?.statusMessage || error?.message || 'ไม่สามารถอัปเดตได้'
+        console.error('[Booking status update]', error?.statusCode, msg, error?.data)
+        toast.error('เกิดข้อผิดพลาด', msg)
     }
 }
 
@@ -868,7 +1761,7 @@ useHead({
     title: 'คำขอจองเส้นทางของฉัน - ไปนำแหน่',
     script: process.client && !window.google?.maps ? [{
         key: 'gmaps',
-        src: `https://maps.googleapis.com/maps/api/js?key=${useRuntimeConfig().public.googleMapsApiKey}&libraries=places,geometry&callback=${GMAPS_CB}`,
+        src: `https://maps.googleapis.com/maps/api/js?key=${useRuntimeConfig().public.googleMapsApiKey}&libraries=places,geometry&loading=async&callback=${GMAPS_CB}`,
         async: true,
         defer: true
     }] : []
@@ -937,24 +1830,7 @@ watch(activeTab, () => {
 }
 
 .tab-button {
-    transition: all 0.3s ease;
-}
-
-.tab-button.active {
-    background-color: #3b82f6;
-    color: white;
-    box-shadow: 0 4px 14px rgba(59, 130, 246, 0.3);
-}
-
-.tab-button:not(.active) {
-    background-color: white;
-    color: #6b7280;
-    border: 1px solid #d1d5db;
-}
-
-.tab-button:not(.active):hover {
-    background-color: #f9fafb;
-    color: #374151;
+    transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
 
 #map {
@@ -980,6 +1856,21 @@ watch(activeTab, () => {
 .status-confirmed {
     background-color: #d1fae5;
     color: #065f46;
+}
+
+.status-driver-on-the-way {
+    background-color: #fef3c7;
+    color: #b45309;
+}
+
+.status-passenger-picked-up {
+    background-color: #d1fae5;
+    color: #047857;
+}
+
+.status-completed {
+    background-color: #e0e7ff;
+    color: #3730a3;
 }
 
 .status-rejected {
